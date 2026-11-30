@@ -98,7 +98,13 @@ const executeStatement = async (
   statement: string,
   safeIfExists = false
 ) => {
-  const trimmed = statement.trim();
+  // Las líneas de comentario que preceden a la sentencia (encabezados de
+  // sección, el marcador @safe-if-exists) no forman parte de ella: se quitan
+  // para que un "ALTER TABLE ... ADD COLUMN IF NOT EXISTS" precedido de
+  // comentarios se reconozca igual. MySQL 8.0 no acepta esa sintaxis, así
+  // que antes esa combinación siempre fallaba: ninguna migración existente
+  // depende del comportamiento anterior.
+  const trimmed = statement.trim().replace(/^(?:--[^\n]*(?:\n|$)\s*)+/, '').trim();
 
   if (!trimmed) {
     return;

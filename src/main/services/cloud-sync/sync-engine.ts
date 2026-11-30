@@ -56,8 +56,8 @@ export class SyncPushError extends Error {
  * Garantías:
  *  - Solo corre con GET_LOCK; si otro PC lo tiene, devuelve 'not-leader'.
  *  - El cursor de una tabla avanza solo después de un envío exitoso.
- *  - El cursor guardado se limita a NOW(3) - ventana: lo cambiado en los
- *    últimos 2 minutos se vuelve a leer (las subidas son idempotentes por
+ *  - El cursor guardado se limita a NOW(3) - ventana (medido antes de leer
+ *    cada página): lo cambiado en los últimos 2 minutos se vuelve a leer (las subidas son idempotentes por
  *    sync_uuid), cubriendo transacciones que confirman tarde.
  *  - Dentro del ciclo se pagina por (sync_updated_at, id), así que muchas
  *    filas con la misma marca de tiempo no producen un bucle.
@@ -76,8 +76,6 @@ export const runSyncCycle = async (options: SyncEngineOptions): Promise<CycleRes
     leader = await tryAcquireLeadership(conn);
     if (!leader) return { outcome: 'not-leader' };
 
-    const clampTs = await readClampTs(conn, rereadWindowMs);
-    const clamp: SyncCursor = { ts: clampTs, id: 0 };
     const progress = new Map<string, SyncCursor>();
 
     let pushedRows = 0;
@@ -96,7 +94,12 @@ export const runSyncCycle = async (options: SyncEngineOptions): Promise<CycleRes
       batches += 1;
     };
 
-    const advance = async (table: string, last: SyncCursor) => {
+    // Tope del cursor guardado: NOW(3) - ventana, tomado JUSTO ANTES de leer
+    // cada página. Así lo leído hace más de 2 min no se vuelve a enviar,
+    // aunque el ciclo sea largo (p. ej. la primera carga de una base grande).
+    const readClamp = async (): Promise<SyncCursor> => ({ ts: await readClampTs(conn, rereadWindowMs), id: 0 });
+
+    const advance = async (table: string, last: SyncCursor, clamp: SyncCursor) => {
       progress.set(table, last);
       await writeCursor(conn, table, minCursor(last, clamp));
     };
@@ -114,16 +117,18 @@ export const runSyncCycle = async (options: SyncEngineOptions): Promise<CycleRes
 
         if (spec.kind === 'rows') {
           for (;;) {
+            const clamp = await readClamp();
             const page = await readRowsPage(conn, spec, columns, cursor, batchSize);
             if (!page.last) break;
             await send({ table: spec.name, rows: page.items, tombstones: [] });
             pushedRows += page.items.length;
-            await advance(spec.name, page.last);
+            await advance(spec.name, page.last, clamp);
             cursor = page.last;
             if (page.items.length < batchSize) break;
           }
         } else {
           for (;;) {
+            const clamp = await readClamp();
             const page = await readBlocksPage(conn, spec, columns, cursor, batchSize);
             if (page.items.length) {
               for (const chunk of chunkBlocks(page.items, batchSize)) {
@@ -137,7 +142,7 @@ export const runSyncCycle = async (options: SyncEngineOptions): Promise<CycleRes
               }
             }
             if (!page.last) break;
-            await advance(spec.name, page.last);
+            await advance(spec.name, page.last, clamp);
             cursor = page.last;
             if (page.scanned < batchSize) break;
           }
@@ -148,13 +153,14 @@ export const runSyncCycle = async (options: SyncEngineOptions): Promise<CycleRes
       // 3) tombstones, después de las filas.
       let cursor = await readCursor(conn, TOMBSTONES_TABLE);
       for (;;) {
+        const clamp = await readClamp();
         const page = await readTombstonesPage(conn, cursor, batchSize);
         if (!page.last) break;
         for (const [table, items] of groupByTable(page.items)) {
           await send({ table, rows: [], tombstones: items });
           pushedTombstones += items.length;
         }
-        await advance(TOMBSTONES_TABLE, page.last);
+        await advance(TOMBSTONES_TABLE, page.last, clamp);
         cursor = page.last;
         if (page.items.length < batchSize) break;
       }

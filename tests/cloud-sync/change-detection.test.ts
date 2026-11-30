@@ -158,6 +158,37 @@ describe('cursores', () => {
   });
 });
 
+describe('ciclo largo (primera carga)', () => {
+  it('lo leído hace más que la ventana no se vuelve a enviar en el ciclo siguiente', async () => {
+    const db = await getTestDb();
+    const stamp = `L${Date.now()}`;
+    // 30 filas con la misma marca de tiempo, como deja la migración 025.
+    await sql`
+      INSERT INTO clients (code, first_name, last_name, phone)
+      SELECT CONCAT(${stamp}, n), 'Carga', 'Inicial', CONCAT('301', LPAD(n, 7, '0'))
+      FROM (SELECT a.n + b.n * 6 AS n FROM
+        (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5) a,
+        (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4) b) t
+    `.execute(db);
+
+    // Nube lenta: cada lote tarda 700 ms; ventana de 1 s y lotes de 10.
+    // Las páginas leídas después de 1 s ya quedan fuera de la ventana.
+    const slow = createFakeCloud();
+    const slowClient = {
+      push: async (request: Parameters<typeof slow.client.push>[0]) => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        return slow.client.push(request);
+      }
+    };
+    await cycle(slowClient, { batchSize: 10, rereadWindowMs: 1000 });
+    expect(slow.rowsFor('clients').filter((r) => String(r.data.code).startsWith(stamp))).toHaveLength(30);
+
+    const next = createFakeCloud();
+    await cycle(next.client, { batchSize: 10, rereadWindowMs: 1000 });
+    expect(next.rowsFor('clients').filter((r) => String(r.data.code).startsWith(stamp))).toHaveLength(0);
+  });
+});
+
 describe('bloques (order_items)', () => {
   const createOrder = async () => {
     const db = await getTestDb();
