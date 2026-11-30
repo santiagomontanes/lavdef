@@ -911,3 +911,26 @@ export type InventoryGeneralReport = {
     totalValue: number;
   };
 };
+
+/** Estado de la sincronización con la nube (plan Pro). */
+export interface CloudSyncStatus {
+  /** Interruptor "Nube" de Configuración, guardado en el MySQL del negocio. */
+  enabled: boolean;
+  /** Plan de la licencia: basic | pro | promax | black. */
+  plan: string;
+  /** features.cloud del plan (ver shared/plan-features.ts). */
+  planAllowed: boolean;
+  hasLicense: boolean;
+  running: boolean;
+  /** leader: este PC sincroniza; standby: otro PC tiene el turno. */
+  role: 'leader' | 'standby' | 'unknown';
+  lastAttemptAt: string | null;
+  /** Último ciclo exitoso de ESTE equipo. */
+  lastSuccessAt: string | null;
+  /** Último envío exitoso de cualquier equipo (sync_state compartida). */
+  sharedLastSuccessAt?: string | null;
+  pendingRows: number | null;
+  lastError: string | null;
+  consecutiveFailures: number;
+  nextAttemptAt: string | null;
+}

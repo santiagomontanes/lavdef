@@ -127,6 +127,10 @@ declare global {
       confirmAndMakeReady: (queueId: number) => Promise<unknown>;
       onReadyCheckPending: (callback: (checks: any[]) => void) => () => void;
       triggerReconcile: () => Promise<void>;
+
+      getCloudSyncStatus: () => Promise<unknown>;
+      setCloudSyncEnabled: (enabled: boolean) => Promise<unknown>;
+      runCloudSyncNow: () => Promise<unknown>;
       onOrdersStatusChanged: (callback: () => void) => () => void;
 
       health: () => Promise<unknown>;

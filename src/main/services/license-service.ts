@@ -1,6 +1,9 @@
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+// `plan` (basic/pro/promax/black) es distinto de planType (ciclo de cobro).
+// Si el servidor no lo envía (versiones anteriores), normalizePlan da 'basic'.
+import { normalizePlan, type LicensePlan } from '../../shared/plan-features.js';
 
 const ElectronStore = require('electron-store').default;
 
@@ -12,14 +15,15 @@ type LicenseCache = {
   planType: 'monthly' | 'yearly';
   businessName?: string | null;
   phone?: string | null;
+  plan?: LicensePlan;
 };
 
 const store = new ElectronStore({
   name: 'license-store'
 }) as any;
 
-const SUPABASE_URL = 'https://awutehzbhhklcgodmluq.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3dXRlaHpiaGhrbGNnb2RtbHVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3MjU1NDcsImV4cCI6MjA4ODMwMTU0N30.Rtzda_lwrYxSjLSRORZ8ow2k4y7lZC5XjUMnN3qOIqs';
+export const SUPABASE_URL = 'https://awutehzbhhklcgodmluq.supabase.co';
+export const SUPABASE_PUBLISHABLE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3dXRlaHpiaGhrbGNnb2RtbHVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3MjU1NDcsImV4cCI6MjA4ODMwMTU0N30.Rtzda_lwrYxSjLSRORZ8ow2k4y7lZC5XjUMnN3qOIqs';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -30,7 +34,7 @@ const FALLBACK_GRACE_HOURS = 72;
 /** El servidor rechazó la licencia (vencida, revocada, otra máquina): no aplica gracia offline. */
 class LicenseRejectedError extends Error {}
 
-const getMachineId = () => {
+export const getMachineId = () => {
   const raw = `${os.hostname()}|${os.platform()}|${os.arch()}`;
   return crypto.createHash('sha256').update(raw).digest('hex');
 };
@@ -95,7 +99,8 @@ class LicenseService {
       lastValidatedAt: new Date().toISOString(),
       planType: data.planType,
       businessName: data.businessName ?? null,
-      phone: data.phone ?? null
+      phone: data.phone ?? null,
+      plan: normalizePlan(data.plan)
     });
 
     return data;
@@ -123,7 +128,8 @@ class LicenseService {
         expiresAt: fresh.expiresAt,
         message: fresh.message,
         businessName: fresh.businessName ?? null,
-        phone: fresh.phone ?? null
+        phone: fresh.phone ?? null,
+        plan: normalizePlan(fresh.plan)
       };
     } catch (error) {
       // Si el servidor respondió y rechazó la licencia, no hay gracia offline.
@@ -158,7 +164,8 @@ class LicenseService {
             expiresAt: cached.expiresAt,
             message: 'Modo sin conexión temporal.',
             businessName: cached.businessName ?? null,
-            phone: cached.phone ?? null
+            phone: cached.phone ?? null,
+            plan: normalizePlan(cached.plan)
           };
         }
 
@@ -185,7 +192,8 @@ class LicenseService {
             ? `Sin conexión. Tu licencia vence en ${daysLeft} día(s): conéctate a internet para ponerte al día.`
             : 'Trabajando sin conexión. Tu licencia sigue vigente.',
           businessName: cached.businessName ?? null,
-          phone: cached.phone ?? null
+          phone: cached.phone ?? null,
+          plan: normalizePlan(cached.plan)
         };
       }
 

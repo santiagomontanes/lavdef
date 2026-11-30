@@ -26,6 +26,7 @@ import { createReadyQueueService } from '../../backend/modules/ready-queue/servi
 import { printerService } from '../services/printer-service.js';
 import { backupService } from '../services/backup-service.js';
 import { licenseService } from '../services/license-service.js';
+import { cloudSyncService } from '../services/cloud-sync/index.js';
 import { initialSetupService } from '../services/initial-setup-service.js';
 import { getRuntimeDiagnostics } from '../services/runtime-diagnostics-service.js';
 import { appPreferences } from '../services/app-preferences.js';
@@ -95,7 +96,7 @@ export const registerIpc = () => {
     'license:activate'
   ]);
 
-  const adminOnlyPrefixes = ['services:', 'users:', 'audit:'];
+  const adminOnlyPrefixes = ['services:', 'users:', 'audit:', 'cloud-sync:'];
   const adminOnlyChannels = new Set([
     'settings:update-company',
     'settings:get-auto-ready-by-due-date-enabled',
@@ -240,6 +241,16 @@ export const registerIpc = () => {
       return licenseService.activate(licenseKey, version);
     })
   );
+
+  // Nube opcional (plan Pro). Solo administrador (prefijo en adminOnlyPrefixes).
+  ipcMain.handle('cloud-sync:status', wrap(async () => cloudSyncService.getStatus()));
+
+  ipcMain.handle(
+    'cloud-sync:set-enabled',
+    wrap(async (enabled: boolean) => cloudSyncService.setEnabled(Boolean(enabled)))
+  );
+
+  ipcMain.handle('cloud-sync:run-now', wrap(async () => cloudSyncService.runNow()));
 
   ipcMain.handle(
     'app:runtime-diagnostics',

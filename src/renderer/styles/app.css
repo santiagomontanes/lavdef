@@ -3330,3 +3330,20 @@ a.button:hover {
     transition-duration: 1ms !important;
   }
 }
+
+/* Configuración → Nube: estado de la sincronización */
+.cloud-sync-status {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.cloud-sync-status dt {
+  font-weight: 600;
+}
+
+.cloud-sync-status dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

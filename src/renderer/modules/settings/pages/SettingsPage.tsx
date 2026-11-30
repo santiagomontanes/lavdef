@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SessionUser } from '@shared/types';
+import type { CloudSyncStatus, SessionUser } from '@shared/types';
 import { api } from '@renderer/services/api';
 import { Button, DataTable, Input, PageHeader } from '@renderer/ui/components';
 
@@ -186,6 +186,27 @@ export const SettingsPage = ({ user }: { user: SessionUser }) => {
     mutationFn: api.updateOrderQuantityDecimalsEnabled,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['order-quantity-decimals-enabled'] });
+    }
+  });
+
+  const { data: cloudSync } = useQuery({
+    queryKey: ['cloud-sync-status'],
+    queryFn: api.getCloudSyncStatus,
+    enabled: unlocked,
+    refetchInterval: unlocked ? 5000 : false
+  });
+
+  const setCloudSyncEnabledMutation = useMutation({
+    mutationFn: api.setCloudSyncEnabled,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['cloud-sync-status'] });
+    }
+  });
+
+  const runCloudSyncNowMutation = useMutation({
+    mutationFn: api.runCloudSyncNow,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['cloud-sync-status'] });
     }
   });
 
@@ -868,6 +889,118 @@ export const SettingsPage = ({ user }: { user: SessionUser }) => {
           ]}
         />
       </div>
+
+      <CloudSyncPanel
+        status={cloudSync}
+        onToggle={(enabled) => setCloudSyncEnabledMutation.mutate(enabled)}
+        toggling={setCloudSyncEnabledMutation.isPending}
+        onRunNow={() => runCloudSyncNowMutation.mutate()}
+        runningNow={runCloudSyncNowMutation.isPending}
+        error={
+          (setCloudSyncEnabledMutation.error as Error | null)?.message ??
+          (runCloudSyncNowMutation.error as Error | null)?.message ??
+          null
+        }
+      />
     </section>
+  );
+};
+
+const formatDateTime = (value: string | null | undefined) =>
+  value ? new Date(value).toLocaleString('es-CO') : '—';
+
+const CloudSyncPanel = ({
+  status,
+  onToggle,
+  toggling,
+  onRunNow,
+  runningNow,
+  error
+}: {
+  status: CloudSyncStatus | undefined;
+  onToggle: (enabled: boolean) => void;
+  toggling: boolean;
+  onRunNow: () => void;
+  runningNow: boolean;
+  error: string | null;
+}) => {
+  const planAllowed = Boolean(status?.planAllowed);
+  const enabled = Boolean(status?.enabled);
+
+  const stateLabel = !status
+    ? 'Cargando…'
+    : !planAllowed
+      ? 'No incluida en tu plan'
+      : !enabled
+        ? 'Desactivada'
+        : status.running || runningNow
+          ? 'Sincronizando…'
+          : status.lastError
+            ? 'Con errores (se reintentará)'
+            : status.role === 'standby'
+              ? 'Activa en otro equipo'
+              : 'Activa';
+
+  return (
+    <div className="card-panel stack-gap">
+      <h3>Nube</h3>
+
+      <label className="toggle-row">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => onToggle(e.target.checked)}
+          disabled={toggling || !planAllowed}
+        />
+        <div>
+          <strong>Copia en la nube</strong>
+          <p className="toggle-desc">
+            Envía una copia de órdenes, clientes, pagos y caja a la nube cada minuto. El programa
+            sigue trabajando igual sin internet: los cambios se envían cuando vuelva la conexión.
+            Las fotos y adjuntos nunca se suben.
+          </p>
+        </div>
+      </label>
+
+      {status && !planAllowed && (
+        <p className="field-hint is-warning">
+          La nube está incluida en los planes Pro y ProMax (plan actual: {status.plan}).
+        </p>
+      )}
+
+      {status && planAllowed && !status.hasLicense && (
+        <p className="field-hint is-warning">Activa la licencia en este equipo para usar la nube.</p>
+      )}
+
+      <dl className="cloud-sync-status">
+        <dt>Estado</dt>
+        <dd>{stateLabel}</dd>
+        <dt>Último envío correcto</dt>
+        <dd>{formatDateTime(status?.sharedLastSuccessAt ?? status?.lastSuccessAt)}</dd>
+        <dt>Pendientes</dt>
+        <dd>{status?.pendingRows ?? '—'}</dd>
+        {status?.lastError && (
+          <>
+            <dt>Último error</dt>
+            <dd>{status.lastError}</dd>
+            <dt>Próximo intento</dt>
+            <dd>{formatDateTime(status.nextAttemptAt)}</dd>
+          </>
+        )}
+      </dl>
+
+      <div className="form-actions">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onRunNow}
+          disabled={!planAllowed || !enabled || runningNow || Boolean(status?.running)}
+        >
+          {runningNow ? 'Sincronizando…' : 'Sincronizar ahora'}
+        </Button>
+      </div>
+
+      {error && <p className="error-text">{error}</p>}
+    </div>
   );
 };

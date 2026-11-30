@@ -8,6 +8,7 @@ import { reconcileOrderStates } from '../backend/modules/orders/reconcile-servic
 import { createReadyQueueService } from '../backend/modules/ready-queue/service'
 import { setupAutoUpdater, startAutoUpdateLoop } from './services/auto-updater-service'
 import { diagnosticLogger } from './services/diagnostic-logger'
+import { cloudSyncService } from './services/cloud-sync'
 
 const isDev = !app.isPackaged
 const disableGpuRenderingOnStartup = appPreferences.getDisableGpuRenderingOnStartup()
@@ -205,6 +206,12 @@ app.whenReady().then(async () => {
     runDailyQueueSetup().catch(console.error)
     runAutoProcess().catch(console.error)
   }, 5 * 60 * 1000)
+
+  // Nube opcional (plan Pro): ciclo cada 60 s. Cada ciclo comprueba primero
+  // si "Nube" está activada y si la licencia la incluye; si no, no hace nada.
+  // Un fallo (sin internet, nube caída) nunca afecta al resto del programa.
+  cloudSyncService.start()
+  app.on('before-quit', () => cloudSyncService.stop())
 
   // Sync user preferences in background
   syncUserPreferences().catch(console.error)

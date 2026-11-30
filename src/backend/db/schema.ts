@@ -289,6 +289,27 @@ export interface MessageQueueTable {
   updated_at: ColumnType<Date, never, Date>;
 }
 
+/** Borrados físicos registrados para la nube (026_cloud_sync_tables.sql). */
+export interface SyncTombstonesTable {
+  id: Generated<number>;
+  table_name: string;
+  sync_uuid: string;
+  local_id: number | null;
+  deleted_at: ColumnType<Date, never, never>;
+  sync_updated_at: ColumnType<Date, never, never>;
+}
+
+/** Cursores de la sincronización con la nube (026_cloud_sync_tables.sql). */
+export interface SyncStateTable {
+  table_name: string;
+  cursor_ts: string | null;
+  cursor_id: number;
+  last_success_at: Date | null;
+  last_error_at: Date | null;
+  last_error: string | null;
+  updated_at: ColumnType<Date, never, never>;
+}
+
 export interface Database {
   google_drive_tokens: GoogleDriveTokensTable;
   backups: BackupsTable;
@@ -338,6 +359,8 @@ export interface Database {
   audit_logs: AuditLogsTable;
   ready_queue: ReadyQueueTable;
   message_queue: MessageQueueTable;
+  sync_tombstones: SyncTombstonesTable;
+  sync_state: SyncStateTable;
 }
 
 export type ClientRow = Selectable<ClientsTable>;

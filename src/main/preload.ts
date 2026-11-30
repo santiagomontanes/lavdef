@@ -277,6 +277,10 @@ contextBridge.exposeInMainWorld('desktopApi', {
 
   triggerReconcile: () => ipcRenderer.invoke('orders:trigger-reconcile'),
 
+  getCloudSyncStatus: () => ipcRenderer.invoke('cloud-sync:status'),
+  setCloudSyncEnabled: (enabled: boolean) => ipcRenderer.invoke('cloud-sync:set-enabled', enabled),
+  runCloudSyncNow: () => ipcRenderer.invoke('cloud-sync:run-now'),
+
   onOrdersStatusChanged: (callback: () => void) => {
     const listener = () => callback();
     ipcRenderer.on('orders:status-changed', listener);

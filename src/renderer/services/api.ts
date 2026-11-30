@@ -12,6 +12,7 @@ import type {
   CashMovementListItem,
   CashSessionSummary,
   CatalogsPayload,
+  CloudSyncStatus,
   Client,
   ClientInput,
   ClientMergeResult,
@@ -276,6 +277,11 @@ export const api = {
   updateOrderStatus: (orderId: number, statusId: number) =>
     unwrap<{ success: boolean }>(window.desktopApi.updateOrderStatus(orderId, statusId)),
   triggerReconcile: () => window.desktopApi.triggerReconcile(),
+
+  getCloudSyncStatus: () => unwrap<CloudSyncStatus>(callDesktopApi('getCloudSyncStatus')),
+  setCloudSyncEnabled: (enabled: boolean) =>
+    unwrap<CloudSyncStatus>(callDesktopApi('setCloudSyncEnabled', enabled)),
+  runCloudSyncNow: () => unwrap<CloudSyncStatus>(callDesktopApi('runCloudSyncNow')),
 
   listPayments: (orderId?: number) => unwrap<Payment[]>(window.desktopApi.listPayments(orderId)),
   createPayment: (input: PaymentInput) => unwrap<Payment>(window.desktopApi.createPayment(input)),

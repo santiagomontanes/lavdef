@@ -8,6 +8,7 @@ import type {
   ClientMergeResult
 } from '../../../shared/types.js';
 import { createClientRepository } from './repositories/client-repository.js';
+import { recordClientTombstone } from '../../db/sync-tombstones.js';
 import {
   getCurrentSessionUserId,
   getCurrentSessionUserName
@@ -460,14 +461,18 @@ export const createClientsService = (db: Kysely<Database>) => {
         );
       }
 
-      await repository.delete(id);
-      await db.insertInto('audit_logs').values({
-        user_id: actorId,
-        action: 'CLIENT_DELETE',
-        entity_type: 'client',
-        entity_id: String(id),
-        details_json: JSON.stringify({ actorName })
-      }).execute();
+      // Borrado, tombstone para la nube y auditoría en una sola transacción.
+      await db.transaction().execute(async (trx) => {
+        await recordClientTombstone(trx, id);
+        await createClientRepository(trx).delete(id);
+        await trx.insertInto('audit_logs').values({
+          user_id: actorId,
+          action: 'CLIENT_DELETE',
+          entity_type: 'client',
+          entity_id: String(id),
+          details_json: JSON.stringify({ actorName })
+        }).execute();
+      });
       return { id };
     },
 
@@ -568,6 +573,7 @@ export const createClientsService = (db: Kysely<Database>) => {
           .where('entity_id', '=', String(duplicateId))
           .execute();
 
+        await recordClientTombstone(trx, duplicateId);
         await trx.deleteFrom('clients').where('id', '=', duplicateId).execute();
 
         await trx.insertInto('audit_logs').values({
