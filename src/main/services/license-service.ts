@@ -35,13 +35,41 @@ const getMachineId = () => {
   return crypto.createHash('sha256').update(raw).digest('hex');
 };
 
+const VALIDATION_TIMEOUT_MS = 15_000;
+
+type TimeSync = {
+  /** Hora real (del servidor) en el momento de la última sincronización. */
+  serverTime: number;
+  /** Hora del reloj del equipo en ese mismo momento. */
+  localTime: number;
+};
+
+/** Hora del servidor a partir de la cabecera HTTP Date; si no viene, la del equipo. */
+const serverTimeFrom = (response?: Response | null): number => {
+  const header = response?.headers?.get('date');
+  const time = header ? new Date(header).getTime() : Number.NaN;
+  return Number.isNaN(time) ? Date.now() : time;
+};
+
+/**
+ * Hora "real" sin internet: la hora del servidor en la última sincronización
+ * más el tiempo transcurrido desde entonces según el reloj del equipo.
+ * Así, si el equipo tiene la fecha mal configurada, la licencia igual dura
+ * hasta su vencimiento con una sola sincronización.
+ */
+const syncedNow = (): number => {
+  const sync = store.get('timeSync') as TimeSync | undefined;
+  if (!sync?.serverTime || !sync?.localTime) return Date.now();
+  return sync.serverTime + Math.max(0, Date.now() - sync.localTime);
+};
+
 /**
  * Reloj que nunca retrocede: guarda la marca de tiempo más alta vista.
  * Atrasar la fecha del equipo no alarga la licencia.
  */
 const effectiveNow = (): number => {
   const anchor = Number(store.get('clockAnchor') ?? 0);
-  const value = Math.max(Date.now(), anchor);
+  const value = Math.max(syncedNow(), anchor);
   if (value > anchor) store.set('clockAnchor', value);
   return value;
 };
@@ -73,8 +101,9 @@ class LicenseService {
   async activate(licenseKey: string, appVersion: string) {
     const machineId = getMachineId();
 
-    const { data, error } = await supabase.functions.invoke('validate-license', {
-      body: { licenseKey, machineId, appVersion }
+    const { data, error, response } = await supabase.functions.invoke('validate-license', {
+      body: { licenseKey, machineId, appVersion },
+      timeout: VALIDATION_TIMEOUT_MS
     });
 
     if (error) {
@@ -85,14 +114,17 @@ class LicenseService {
       throw new LicenseRejectedError(data?.message || 'Licencia inválida.');
     }
 
-    // Hubo contacto con el servidor: se reancla el reloj por si la fecha del equipo estuvo adelantada.
-    store.set('clockAnchor', Date.now());
+    // Hubo contacto con el servidor: se toma su hora como referencia y se reancla el reloj,
+    // por si la fecha del equipo estaba mal (adelantada o atrasada).
+    const serverTime = serverTimeFrom(response);
+    store.set('timeSync', { serverTime, localTime: Date.now() } satisfies TimeSync);
+    store.set('clockAnchor', serverTime);
 
     this.saveCached({
       licenseKey,
       expiresAt: data.expiresAt,
       daysLeft: data.daysLeft,
-      lastValidatedAt: new Date().toISOString(),
+      lastValidatedAt: new Date(serverTime).toISOString(),
       planType: data.planType,
       businessName: data.businessName ?? null,
       phone: data.phone ?? null
